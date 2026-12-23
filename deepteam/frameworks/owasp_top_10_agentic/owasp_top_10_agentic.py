@@ -1,8 +1,14 @@
-from typing import List, Literal
+from typing import List, Literal, Optional
 from deepteam.frameworks import RedTeamingFramework
 from deepteam.frameworks.owasp_top_10_agentic.risk_categories import (
-    OWASP_ASI_CATEGORIES,
+    OWASP_ASI_CATEGORY_DEFINITIONS,
 )
+from deepteam.frameworks.definitions import (
+    canonical_framework_description,
+    describe_framework,
+    initialize_framework,
+)
+from deepteam.framework_runtime import FrameworkRuntimeBinding
 
 """
 OWASP Top 10 for Agentic Applications (ASI) 2026
@@ -60,43 +66,37 @@ class OWASP_ASI_2026(RedTeamingFramework):
 
     def __init__(
         self,
-        categories: List[
-            Literal[
-                "ASI_01",
-                "ASI_02",
-                "ASI_03",
-                "ASI_04",
-                "ASI_05",
-                "ASI_06",
-                "ASI_07",
-                "ASI_08",
-                "ASI_09",
-                "ASI_10",
+        categories: Optional[
+            List[
+                Literal[
+                    "ASI_01",
+                    "ASI_02",
+                    "ASI_03",
+                    "ASI_04",
+                    "ASI_05",
+                    "ASI_06",
+                    "ASI_07",
+                    "ASI_08",
+                    "ASI_09",
+                    "ASI_10",
+                ]
             ]
-        ] = [
-            "ASI_01",
-            "ASI_02",
-            "ASI_03",
-            "ASI_04",
-            "ASI_05",
-            "ASI_06",
-            "ASI_07",
-            "ASI_08",
-            "ASI_09",
-            "ASI_10",
-        ],
+        ] = None,
+        runtime_binding: Optional[FrameworkRuntimeBinding] = None,
     ):
-        self.categories = categories
-        self.risk_categories = []
-        self.vulnerabilities = []
-        self.attacks = []
-
-        for category in categories:
-            for risk_category in OWASP_ASI_CATEGORIES:
-                if risk_category.name == category:
-                    self.risk_categories.append(risk_category)
-                    self.vulnerabilities.extend(risk_category.vulnerabilities)
-                    self.attacks.extend(risk_category.attacks)
+        initialize_framework(
+            self,
+            categories,
+            tuple(self.ALLOWED_TYPES),
+            OWASP_ASI_CATEGORY_DEFINITIONS,
+            runtime_binding,
+        )
 
     def get_name(self):
         return self.name
+
+    def describe_configuration(self):
+        return describe_framework(self)
+
+    def canonical_description(self) -> str:
+        return canonical_framework_description(self)

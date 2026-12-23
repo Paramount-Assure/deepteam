@@ -159,6 +159,7 @@ class TestMITRE:
                 assert isinstance(attack.weight, int)
                 assert 1 <= attack.weight <= 3
 
+    @pytest.mark.provider_integration
     def test_mitre_framework_with_red_team(self):
         import random
 

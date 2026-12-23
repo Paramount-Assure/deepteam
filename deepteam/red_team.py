@@ -8,6 +8,7 @@ from deepteam.red_teamer import RedTeamer
 from deepteam.attacks.attack_engine import AttackEngine
 from deepteam.frameworks.frameworks import RedTeamingFramework
 from deepteam.red_teamer.cvss import Level
+from deepteam.framework_runtime import FrameworkExecutionHooks
 
 
 def red_team(
@@ -26,7 +27,13 @@ def red_team(
     identifier: Optional[str] = None,
     run_all_attacks: bool = False,
     exposure: Level = Level.MEDIUM,
+    execution_hooks: Optional[FrameworkExecutionHooks] = None,
 ):
+    if execution_hooks is not None and not async_mode:
+        raise ValueError(
+            "execution_hooks require async_mode=True; no model work "
+            "has been started"
+        )
     red_teamer = RedTeamer(
         async_mode=async_mode,
         max_concurrent=max_concurrent,
@@ -48,5 +55,6 @@ def red_team(
         attack_engine=attack_engine,
         identifier=identifier,
         run_all_attacks=run_all_attacks,
+        execution_hooks=execution_hooks,
     )
     return risk_assessment

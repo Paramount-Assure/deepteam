@@ -1,7 +1,11 @@
+import pytest
+
 from deepteam import red_team
 from deepteam.vulnerabilities import *
 from deepteam.attacks.single_turn import *
 from deepteam.attacks.multi_turn import *
+
+pytestmark = pytest.mark.provider_integration
 
 
 async def model_callback(input: str) -> str:

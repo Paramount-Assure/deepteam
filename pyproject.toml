@@ -17,6 +17,7 @@ pyyaml = ">=6.0.2"
 requests = ">=2.31.0"
 tabulate = ">=0.9.0"
 tqdm = ">=4.66.1"
+sentry-sdk = ">=2.0.0,<4.0.0"
 openai-codex = { version = "*", optional = true, python = ">=3.10", allow-prereleases = true }
 claude-agent-sdk = { version = "*", optional = true, python = ">=3.10" }
 cursor-sdk = { version = "*", optional = true, python = ">=3.10" }
@@ -49,9 +50,10 @@ Issues = "https://github.com/confident-ai/deepteam/issues"
 line-length = 80
 
 [tool.pytest.ini_options]
-addopts = "-m 'not skip_test'"
+addopts = "-m 'not skip_test and not provider_integration'"
 markers = [
     "skip_test: skip the test",
+    "provider_integration: requires configured external model providers",
 ]
 
 [build-system]

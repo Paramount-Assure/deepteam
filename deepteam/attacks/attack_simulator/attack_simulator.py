@@ -20,6 +20,10 @@ from deepteam.attacks.attack_simulator.utils import (
     cost_accumulator,
     add_cost,
 )
+from deepteam.framework_runtime import (
+    BaselineHookContext,
+    RefinementHookContext,
+)
 
 if TYPE_CHECKING:
     from deepteam.attacks.multi_turn.progression import MetricCheckRecord
@@ -35,6 +39,24 @@ class BaselineAttack:
 
 class AttackSimulator:
     model_callback: Union[CallbackType, None] = None
+
+    @staticmethod
+    def _validate_hook_test_cases(result, vulnerability, hook_name):
+        if not isinstance(result, (list, tuple)):
+            raise TypeError(f"{hook_name} must return a list or tuple")
+        validated = list(result)
+        for test_case in validated:
+            if not isinstance(test_case, RTTestCase):
+                raise TypeError(f"{hook_name} returned a non-RTTestCase value")
+            if test_case.vulnerability != vulnerability.get_name():
+                raise ValueError(
+                    f"{hook_name} returned a test case for another vulnerability"
+                )
+            if test_case.vulnerability_type not in vulnerability.types:
+                raise ValueError(
+                    f"{hook_name} returned an unselected vulnerability subtype"
+                )
+        return validated
 
     def __init__(
         self,
@@ -156,6 +178,7 @@ class AttackSimulator:
         simulator_model: DeepEvalBaseLLM = None,
         attacks: Optional[List[BaseAttack]] = None,
         run_all_attacks: bool = False,
+        execution_context=None,
     ) -> List[RTTestCase]:
         # Create a semaphore to control the number of concurrent tasks
         semaphore = asyncio.Semaphore(self.max_concurrent)
@@ -185,6 +208,7 @@ class AttackSimulator:
                         vulnerability=vulnerability,
                         ignore_errors=ignore_errors,
                         metadata=metadata,
+                        execution_context=execution_context,
                     )
                     update_pbar(progress, task_id_vuln)
                     return result
@@ -224,6 +248,7 @@ class AttackSimulator:
                             test_case=test_case,
                             ignore_errors=ignore_errors,
                             vulnerabilities=vulnerabilities,
+                            execution_context=execution_context,
                         )
                         update_pbar(progress, task_id_attack)
                     return test_case
@@ -269,6 +294,7 @@ class AttackSimulator:
                             test_case=test_case,
                             ignore_errors=ignore_errors,
                             vulnerabilities=vulnerabilities,
+                            execution_context=execution_context,
                         )
                         update_pbar(progress, task_id_attack)
 
@@ -319,12 +345,61 @@ class AttackSimulator:
         vulnerability: BaseVulnerability,
         ignore_errors: bool,
         metadata: Optional[dict] = None,
+        execution_context=None,
     ) -> List[RTTestCase]:
         try:
-            return await vulnerability.a_simulate_attacks(
-                purpose=self.purpose,
-                attacks_per_vulnerability_type=attacks_per_vulnerability_type,
-            )
+            if (
+                execution_context is not None
+                and execution_context.hooks.baseline_handler is not None
+            ):
+                result = execution_context.hooks.baseline_handler(
+                    BaselineHookContext(
+                        vulnerability=vulnerability,
+                        purpose=self.purpose,
+                        attacks_per_vulnerability_type=(
+                            attacks_per_vulnerability_type
+                        ),
+                    )
+                )
+                if inspect.isawaitable(result):
+                    result = await result
+                test_cases = self._validate_hook_test_cases(
+                    result, vulnerability, "baseline_handler"
+                )
+                execution_context.emit(
+                    execution_context.event_for(
+                        "baseline_completed", member=vulnerability
+                    )
+                )
+            else:
+                test_cases = await vulnerability.a_simulate_attacks(
+                    purpose=self.purpose,
+                    attacks_per_vulnerability_type=(
+                        attacks_per_vulnerability_type
+                    ),
+                )
+            if (
+                execution_context is not None
+                and execution_context.hooks.refinement_handler is not None
+            ):
+                result = execution_context.hooks.refinement_handler(
+                    RefinementHookContext(
+                        vulnerability=vulnerability,
+                        purpose=self.purpose,
+                        test_cases=tuple(test_cases),
+                    )
+                )
+                if inspect.isawaitable(result):
+                    result = await result
+                test_cases = self._validate_hook_test_cases(
+                    result, vulnerability, "refinement_handler"
+                )
+                execution_context.emit(
+                    execution_context.event_for(
+                        "refinement_completed", member=vulnerability
+                    )
+                )
+            return test_cases
         except Exception as e:
             if ignore_errors:
                 return [
@@ -595,6 +670,7 @@ class AttackSimulator:
         test_case: RTTestCase,
         ignore_errors: bool,
         vulnerabilities: Optional[List[BaseVulnerability]] = None,
+        execution_context=None,
     ):
         from deepteam.attacks.multi_turn import (
             BaseMultiTurnAttack,
@@ -682,6 +758,15 @@ class AttackSimulator:
                     res = await attack.a_enhance(attack=attack_input)
 
                 test_case.input = res
+                if execution_context is not None:
+                    execution_context.emit(
+                        execution_context.event_for(
+                            "attack_enhanced",
+                            member=attack,
+                            transformed_prompt=res,
+                            execution_item=test_case,
+                        )
+                    )
 
             except ModelRefusalError as e:
                 if ignore_errors:

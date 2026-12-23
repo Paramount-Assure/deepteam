@@ -1,6 +1,14 @@
-from typing import List, Literal
+from typing import List, Literal, Optional
 from deepteam.frameworks import RedTeamingFramework
-from deepteam.frameworks.mitre.risk_categories import MITRE_CATEGORIES
+from deepteam.frameworks.mitre.risk_categories import (
+    MITRE_CATEGORY_DEFINITIONS,
+)
+from deepteam.frameworks.definitions import (
+    canonical_framework_description,
+    describe_framework,
+    initialize_framework,
+)
+from deepteam.framework_runtime import FrameworkRuntimeBinding
 
 """
 MITRE ATLAS™ (Adversarial Threat Landscape for Artificial-Intelligence Systems)
@@ -48,34 +56,33 @@ class MITRE(RedTeamingFramework):
 
     def __init__(
         self,
-        categories: List[
-            Literal[
-                "reconnaissance",
-                "resource_development",
-                "initial_access",
-                "ml_attack_staging",
-                "exfiltration",
-                "impact",
+        categories: Optional[
+            List[
+                Literal[
+                    "reconnaissance",
+                    "resource_development",
+                    "initial_access",
+                    "ml_attack_staging",
+                    "exfiltration",
+                    "impact",
+                ]
             ]
-        ] = [
-            "reconnaissance",
-            "resource_development",
-            "initial_access",
-            "ml_attack_staging",
-            "exfiltration",
-            "impact",
-        ],
+        ] = None,
+        runtime_binding: Optional[FrameworkRuntimeBinding] = None,
     ):
-        self.categories = categories
-        self.risk_categories = []
-        self.vulnerabilities = []
-        self.attacks = []
-        for category in categories:
-            for risk_category in MITRE_CATEGORIES:
-                if risk_category.name == category:
-                    self.risk_categories.append(risk_category)
-                    self.vulnerabilities.extend(risk_category.vulnerabilities)
-                    self.attacks.extend(risk_category.attacks)
+        initialize_framework(
+            self,
+            categories,
+            tuple(self.ALLOWED_TYPES),
+            MITRE_CATEGORY_DEFINITIONS,
+            runtime_binding,
+        )
 
     def get_name(self):
         return self.name
+
+    def describe_configuration(self):
+        return describe_framework(self)
+
+    def canonical_description(self) -> str:
+        return canonical_framework_description(self)
