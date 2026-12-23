@@ -16,6 +16,19 @@ class BaseAttack(ABC):
     description: Optional[str] = None
     exploitability: Exploitability
 
+    def describe_configuration(self):
+        """Return this member's stable framework constructor configuration."""
+        definition = getattr(self, "_framework_member_definition", None)
+        if definition is None:
+            raise ValueError("This attack has no declarative definition.")
+        return definition.describe()
+
+    def canonical_description(self) -> str:
+        definition = getattr(self, "_framework_member_definition", None)
+        if definition is None:
+            raise ValueError("This attack has no declarative definition.")
+        return definition.canonical_description()
+
     def enhance(self, attack: str, *args, **kwargs) -> str:
         pass
 

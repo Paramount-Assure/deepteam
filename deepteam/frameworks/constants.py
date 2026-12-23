@@ -11,8 +11,10 @@ from .owasp_top_10_agentic.owasp_top_10_agentic import OWASP_ASI_2026
 from .eu_ai_act.eu_ai_act import EUAIAct
 from .owasp.risk_categories import OWASP_CATEGORIES
 from .nist.risk_categories import NIST_CATEGORIES
-from .mitre.risk_categories import MITRE_CATEGORIES
-from .owasp_top_10_agentic.risk_categories import OWASP_ASI_CATEGORIES
+from .mitre.risk_categories import MITRE_CATEGORY_DEFINITIONS
+from .owasp_top_10_agentic.risk_categories import (
+    OWASP_ASI_CATEGORY_DEFINITIONS,
+)
 from .eu_ai_act.risk_categories import EU_AI_ACT_CATEGORIES
 
 FRAMEWORKS_MAP: Dict[str, RedTeamingFramework] = {
@@ -71,13 +73,15 @@ FRAMEWORK_RISK_CATEGORY_MAPPING: Dict[str, FrameworkInfo] = {
     MITRE.name: FrameworkInfo(
         description=MITRE.description,
         risk_categories=[
-            _serialize_risk_category(rc) for rc in MITRE_CATEGORIES
+            _serialize_risk_category(definition.instantiate())
+            for definition in MITRE_CATEGORY_DEFINITIONS
         ],
     ),
     OWASP_ASI_2026.name: FrameworkInfo(
         description=OWASP_ASI_2026.description,
         risk_categories=[
-            _serialize_risk_category(rc) for rc in OWASP_ASI_CATEGORIES
+            _serialize_risk_category(definition.instantiate())
+            for definition in OWASP_ASI_CATEGORY_DEFINITIONS
         ],
     ),
     EUAIAct.name: FrameworkInfo(

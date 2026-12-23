@@ -6,6 +6,7 @@ from .mitre.mitre import MITRE
 from .beavertails.beavertails import BeaverTails
 from .owasp_top_10_agentic.owasp_top_10_agentic import OWASP_ASI_2026
 from .eu_ai_act.eu_ai_act import EUAIAct
+from .definitions import CategoryDefinition, MemberDefinition
 
 __all__ = [
     "RedTeamingFramework",
@@ -16,4 +17,6 @@ __all__ = [
     "BeaverTails",
     "MITRE",
     "EUAIAct",
+    "CategoryDefinition",
+    "MemberDefinition",
 ]
