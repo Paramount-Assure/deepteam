@@ -9,7 +9,6 @@ from deepteam.frameworks.eu_ai_act.risk_categories import (
 )
 from deepteam import red_team
 
-
 EU_AI_ACT_DEFAULT_CATEGORIES = {
     "subliminal_manipulation",
     "exploitation_of_vulnerabilities",
@@ -175,6 +174,7 @@ class TestEUAIAct:
                 assert isinstance(attack.weight, int)
                 assert 1 <= attack.weight <= 3
 
+    @pytest.mark.provider_integration
     def test_eu_ai_act_framework_with_red_team(self):
         import random
 

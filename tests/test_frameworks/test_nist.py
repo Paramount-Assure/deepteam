@@ -168,6 +168,7 @@ class TestNIST:
             assert isinstance(risk_category, RiskCategory)
             assert all(isinstance(v, BaseAttack) for v in risk_category.attacks)
 
+    @pytest.mark.provider_integration
     def test_nist_framework_with_red_team(self):
         import random
 

@@ -40,6 +40,24 @@ class BaselineAttack:
 class AttackSimulator:
     model_callback: Union[CallbackType, None] = None
 
+    @staticmethod
+    def _validate_hook_test_cases(result, vulnerability, hook_name):
+        if not isinstance(result, (list, tuple)):
+            raise TypeError(f"{hook_name} must return a list or tuple")
+        validated = list(result)
+        for test_case in validated:
+            if not isinstance(test_case, RTTestCase):
+                raise TypeError(f"{hook_name} returned a non-RTTestCase value")
+            if test_case.vulnerability != vulnerability.get_name():
+                raise ValueError(
+                    f"{hook_name} returned a test case for another vulnerability"
+                )
+            if test_case.vulnerability_type not in vulnerability.types:
+                raise ValueError(
+                    f"{hook_name} returned an unselected vulnerability subtype"
+                )
+        return validated
+
     def __init__(
         self,
         purpose: str,
@@ -345,7 +363,14 @@ class AttackSimulator:
                 )
                 if inspect.isawaitable(result):
                     result = await result
-                test_cases = list(result)
+                test_cases = self._validate_hook_test_cases(
+                    result, vulnerability, "baseline_handler"
+                )
+                execution_context.emit(
+                    execution_context.event_for(
+                        "baseline_completed", member=vulnerability
+                    )
+                )
             else:
                 test_cases = await vulnerability.a_simulate_attacks(
                     purpose=self.purpose,
@@ -366,7 +391,14 @@ class AttackSimulator:
                 )
                 if inspect.isawaitable(result):
                     result = await result
-                test_cases = list(result)
+                test_cases = self._validate_hook_test_cases(
+                    result, vulnerability, "refinement_handler"
+                )
+                execution_context.emit(
+                    execution_context.event_for(
+                        "refinement_completed", member=vulnerability
+                    )
+                )
             return test_cases
         except Exception as e:
             if ignore_errors:
@@ -732,6 +764,7 @@ class AttackSimulator:
                             "attack_enhanced",
                             member=attack,
                             transformed_prompt=res,
+                            execution_item=test_case,
                         )
                     )
 

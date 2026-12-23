@@ -184,6 +184,7 @@ class TestOWASP:
             assert isinstance(risk_category, RiskCategory)
             assert all(isinstance(a, BaseAttack) for a in risk_category.attacks)
 
+    @pytest.mark.provider_integration
     def test_owasp_asi_2026_framework_with_red_team(self):
         import random
 

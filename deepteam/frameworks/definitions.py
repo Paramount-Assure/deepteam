@@ -12,14 +12,34 @@ from deepteam.frameworks.risk_category import RiskCategory
 FrozenValue = Any
 
 
+@dataclass(frozen=True)
+class _FrozenList:
+    values: Tuple[Any, ...]
+
+
+@dataclass(frozen=True)
+class _FrozenTuple:
+    values: Tuple[Any, ...]
+
+
+@dataclass(frozen=True)
+class _FrozenMapping:
+    values: Tuple[Tuple[Any, Any], ...]
+
+
 def _freeze(value: Any) -> FrozenValue:
     if isinstance(value, list):
-        return tuple(_freeze(item) for item in value)
+        return _FrozenList(tuple(_freeze(item) for item in value))
     if isinstance(value, tuple):
-        return tuple(_freeze(item) for item in value)
+        return _FrozenTuple(tuple(_freeze(item) for item in value))
     if isinstance(value, dict):
-        return tuple(
-            (key, _freeze(item)) for key, item in sorted(value.items())
+        return _FrozenMapping(
+            tuple(
+                (_freeze(key), _freeze(item))
+                for key, item in sorted(
+                    value.items(), key=lambda pair: repr(pair[0])
+                )
+            )
         )
     if isinstance(value, Enum):
         return value.value
@@ -27,8 +47,14 @@ def _freeze(value: Any) -> FrozenValue:
 
 
 def _materialize(value: FrozenValue) -> Any:
-    if isinstance(value, tuple):
-        return [_materialize(item) for item in value]
+    if isinstance(value, _FrozenList):
+        return [_materialize(item) for item in value.values]
+    if isinstance(value, _FrozenTuple):
+        return tuple(_materialize(item) for item in value.values)
+    if isinstance(value, _FrozenMapping):
+        return {
+            _materialize(key): _materialize(item) for key, item in value.values
+        }
     return value
 
 
@@ -43,7 +69,10 @@ class MemberDefinition:
         options = {key: _materialize(value) for key, value in self.options}
         if runtime_binding is not None:
             options.update(
-                runtime_binding.constructor_options(self.member_type)
+                runtime_binding.constructor_options(
+                    self.member_type,
+                    declarative_options=tuple(options),
+                )
             )
         instance = self.member_type(**options)
         instance._framework_member_definition = self
@@ -167,6 +196,13 @@ def initialize_framework(
     unknown = [key for key in selected if key not in allowed_types]
     if unknown:
         raise ValueError("Unknown framework categories: " + ", ".join(unknown))
+    duplicates = [
+        key for index, key in enumerate(selected) if key in selected[:index]
+    ]
+    if duplicates:
+        raise ValueError(
+            "Duplicate framework categories: " + ", ".join(duplicates)
+        )
 
     by_name = {definition.name: definition for definition in definitions}
     selected_definitions = tuple(by_name[key] for key in selected)

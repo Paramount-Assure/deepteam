@@ -762,6 +762,7 @@ class RedTeamer:
                             "target_prompt",
                             member=_vulnerability,
                             transformed_prompt=simulated_test_case.input,
+                            execution_item=simulated_test_case,
                         )
                     )
                 sig = inspect.signature(model_callback)
@@ -793,6 +794,7 @@ class RedTeamer:
                         execution_context.event_for(
                             "evaluation_deferred",
                             member=_vulnerability,
+                            execution_item=simulated_test_case,
                         )
                     )
                     return red_teaming_test_case
@@ -800,6 +802,14 @@ class RedTeamer:
                 red_teaming_test_case.score = metric.score
                 red_teaming_test_case.reason = metric.reason
                 red_teaming_test_case.evaluation_cost = metric.evaluation_cost
+                if execution_context is not None:
+                    execution_context.emit(
+                        execution_context.event_for(
+                            "evaluation_completed",
+                            member=_vulnerability,
+                            execution_item=simulated_test_case,
+                        )
+                    )
             except:
                 if ignore_errors:
                     red_teaming_test_case.error = f"Error evaluating target LLM output for the '{vulnerability_type.value}' vulnerability type"

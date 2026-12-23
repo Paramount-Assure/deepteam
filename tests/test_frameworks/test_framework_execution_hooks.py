@@ -186,6 +186,67 @@ async def test_real_a_red_team_path_preserves_identity_and_emits_evidence():
 
 
 @pytest.mark.asyncio
+async def test_complete_mitre_path_is_provider_free_and_identity_preserving(
+    monkeypatch,
+):
+    model = DeterministicModel("offline")
+    framework = MITRE(
+        categories=["ml_attack_staging"],
+        runtime_binding=FrameworkRuntimeBinding(
+            identity="mitre-offline",
+            simulator_model=model,
+            evaluation_model=model,
+            purpose="offline purpose",
+        ),
+    )
+    leetspeak = next(
+        attack
+        for attack in framework.attacks
+        if attack.__class__.__name__ == "Leetspeak"
+    )
+    monkeypatch.setattr(
+        "deepteam.attacks.attack_simulator.attack_simulator.random.choices",
+        lambda attacks, weights, k: [leetspeak],
+    )
+    events = []
+
+    def baseline(context):
+        return [
+            RTTestCase(
+                vulnerability=context.vulnerability.get_name(),
+                vulnerability_type=context.vulnerability.types[0],
+                input="baseline",
+            )
+        ]
+
+    result = await RedTeamer(
+        simulator_model=model,
+        evaluation_model=model,
+        max_concurrent=1,
+    ).a_red_team(
+        model_callback=lambda prompt, turns=None: asyncio.sleep(
+            0, result="target response"
+        ),
+        framework=framework,
+        execution_hooks=FrameworkExecutionHooks(
+            identity="mitre-hooks",
+            baseline_handler=baseline,
+            defer_evaluation=lambda context: True,
+            lifecycle_observer=events.append,
+        ),
+        _print_assessment=False,
+        _upload_to_confident=False,
+    )
+
+    assert result.test_cases
+    assert all(case.score is None for case in result.test_cases)
+    enhanced = [event for event in events if event.phase == "attack_enhanced"]
+    assert enhanced
+    assert all(event.framework is framework for event in enhanced)
+    assert all(event.member is leetspeak for event in enhanced)
+
+
+@pytest.mark.asyncio
 async def test_hook_failures_propagate_before_target_work():
     model = DeterministicModel("model")
     framework = MITRE(
@@ -232,7 +293,7 @@ def test_invalid_hooks_and_stale_context_are_rejected():
     context.start()
     event = context.event_for("framework_started")
     context.emit(event)
-    with pytest.raises(RuntimeError, match="duplicate"):
+    with pytest.raises(RuntimeError, match="replayed"):
         context.emit(event)
     context.close()
     with pytest.raises(RuntimeError, match="stale"):
@@ -329,6 +390,15 @@ async def test_metric_factory_is_scoped_without_method_replacement():
     )
     context = hooks.create_context(framework)
     context.start()
+    context.emit(context.event_for("framework_started"))
+    context.emit(
+        context.event_for(
+            "attack_enhanced",
+            member=framework.attacks[0],
+            transformed_prompt=test_case.input,
+            execution_item=test_case,
+        )
+    )
     result = await RedTeamer(
         simulator_model=model,
         evaluation_model=model,
