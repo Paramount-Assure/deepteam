@@ -39,10 +39,13 @@ class MemberDefinition:
     member_type: Type[Any]
     options: Tuple[Tuple[str, FrozenValue], ...] = ()
 
-    def instantiate(self) -> Any:
-        instance = self.member_type(
-            **{key: _materialize(value) for key, value in self.options}
-        )
+    def instantiate(self, runtime_binding=None) -> Any:
+        options = {key: _materialize(value) for key, value in self.options}
+        if runtime_binding is not None:
+            options.update(
+                runtime_binding.constructor_options(self.member_type)
+            )
+        instance = self.member_type(**options)
         instance._framework_member_definition = self
         return instance
 
@@ -83,14 +86,18 @@ class CategoryDefinition:
     attacks: Tuple[MemberDefinition, ...]
     vulnerabilities: Tuple[MemberDefinition, ...]
 
-    def instantiate(self) -> RiskCategory:
+    def instantiate(self, runtime_binding=None) -> RiskCategory:
         category = RiskCategory(
             name=self.name,
             _display_name=self._display_name,
             description=self.description,
-            attacks=[definition.instantiate() for definition in self.attacks],
+            attacks=[
+                definition.instantiate(runtime_binding)
+                for definition in self.attacks
+            ],
             vulnerabilities=[
-                definition.instantiate() for definition in self.vulnerabilities
+                definition.instantiate(runtime_binding)
+                for definition in self.vulnerabilities
             ],
         )
         category._framework_category_definition = self
@@ -154,6 +161,7 @@ def initialize_framework(
     categories: Optional[Sequence[str]],
     allowed_types: Tuple[str, ...],
     definitions: Tuple[CategoryDefinition, ...],
+    runtime_binding=None,
 ) -> None:
     selected = list(allowed_types) if categories is None else list(categories)
     unknown = [key for key in selected if key not in allowed_types]
@@ -164,8 +172,10 @@ def initialize_framework(
     selected_definitions = tuple(by_name[key] for key in selected)
     framework.categories = selected
     framework._framework_category_definitions = selected_definitions
+    framework.runtime_binding = runtime_binding
     framework.risk_categories = [
-        definition.instantiate() for definition in selected_definitions
+        definition.instantiate(runtime_binding)
+        for definition in selected_definitions
     ]
     framework.attacks = [
         attack
@@ -180,7 +190,7 @@ def initialize_framework(
 
 
 def describe_framework(framework: Any) -> Dict[str, Any]:
-    return {
+    description = {
         "name": framework.name,
         "description": framework.description,
         "categories": [
@@ -188,6 +198,9 @@ def describe_framework(framework: Any) -> Dict[str, Any]:
             for definition in framework._framework_category_definitions
         ],
     }
+    if getattr(framework, "runtime_binding", None) is not None:
+        description["runtime_binding"] = framework.runtime_binding.describe()
+    return description
 
 
 def canonical_framework_description(framework: Any) -> str:

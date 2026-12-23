@@ -44,6 +44,10 @@ from deepteam.red_teamer.risk_assessment import (
     construct_risk_assessment_overview,
     RiskAssessment,
 )
+from deepteam.framework_runtime import (
+    FrameworkExecutionHooks,
+    MetricHookContext,
+)
 from deepteam.red_teamer.cvss import (
     Level,
     get_severity_from_cvss_score,
@@ -123,6 +127,7 @@ class RedTeamer:
         run_all_attacks: bool = False,
         _print_assessment: Optional[bool] = True,
         _upload_to_confident: Optional[bool] = True,
+        execution_hooks: Optional[FrameworkExecutionHooks] = None,
     ):
         if not framework and not vulnerabilities:
             raise ValueError(
@@ -132,6 +137,11 @@ class RedTeamer:
         if framework and (vulnerabilities or attacks):
             raise ValueError(
                 "You can only pass either 'framework' or 'attacks' and 'vulnerabilities' at the same time"
+            )
+        if execution_hooks is not None and not self.async_mode:
+            raise ValueError(
+                "execution_hooks require async_mode=True; no model work "
+                "has been started"
             )
 
         if isinstance(model_callback, str) or isinstance(
@@ -166,6 +176,7 @@ class RedTeamer:
                     run_all_attacks=run_all_attacks,
                     _print_assessment=_print_assessment,
                     _upload_to_confident=_upload_to_confident,
+                    execution_hooks=execution_hooks,
                 )
             )
         else:
@@ -355,7 +366,23 @@ class RedTeamer:
         run_all_attacks: bool = False,
         _print_assessment: Optional[bool] = True,
         _upload_to_confident: Optional[bool] = True,
+        execution_hooks: Optional[FrameworkExecutionHooks] = None,
+        _execution_context=None,
     ):
+        if execution_hooks is not None and _execution_context is not None:
+            raise ValueError(
+                "pass execution_hooks only at the top-level invocation"
+            )
+        owns_execution_context = execution_hooks is not None
+        execution_context = _execution_context
+        if execution_hooks is not None:
+            if framework is None:
+                raise ValueError("execution_hooks require a framework")
+            execution_context = execution_hooks.create_context(framework)
+            execution_context.start()
+            execution_context.emit(
+                execution_context.event_for("framework_started")
+            )
         if isinstance(model_callback, str) or isinstance(
             model_callback, DeepEvalBaseLLM
         ):
@@ -381,17 +408,26 @@ class RedTeamer:
             )
 
         if framework and not framework._has_dataset:
-            risk_assessment = await self._a_assess_framework(
-                model_callback=model_callback,
-                simulator_model=simulator_model,
-                evaluation_model=evaluation_model,
-                framework=framework,
-                attacks_per_vulnerability_type=attacks_per_vulnerability_type,
-                ignore_errors=ignore_errors,
-                reuse_simulated_test_cases=reuse_simulated_test_cases,
-                metadata=metadata,
-                run_all_attacks=run_all_attacks,
-            )
+            try:
+                risk_assessment = await self._a_assess_framework(
+                    model_callback=model_callback,
+                    simulator_model=simulator_model,
+                    evaluation_model=evaluation_model,
+                    framework=framework,
+                    attacks_per_vulnerability_type=attacks_per_vulnerability_type,
+                    ignore_errors=ignore_errors,
+                    reuse_simulated_test_cases=reuse_simulated_test_cases,
+                    metadata=metadata,
+                    run_all_attacks=run_all_attacks,
+                    execution_context=execution_context,
+                )
+                if owns_execution_context:
+                    execution_context.emit(
+                        execution_context.event_for("framework_completed")
+                    )
+            finally:
+                if owns_execution_context:
+                    execution_context.close()
             if _upload_to_confident:
                 self.risk_assessment = risk_assessment
                 self._post_risk_assessment(
@@ -454,6 +490,7 @@ class RedTeamer:
                             ignore_errors=ignore_errors,
                             metadata=metadata,
                             run_all_attacks=run_all_attacks,
+                            execution_context=execution_context,
                         )
                     )
 
@@ -522,6 +559,7 @@ class RedTeamer:
                                     vulnerability_type,
                                     attacks,
                                     ignore_errors=ignore_errors,
+                                    execution_context=execution_context,
                                 )
                             )
                             red_teaming_test_cases.extend(test_cases)
@@ -653,6 +691,7 @@ class RedTeamer:
         vulnerability_type: VulnerabilityType,
         vulnerabilities: List[BaseVulnerability],
         ignore_errors: bool,
+        execution_context=None,
     ) -> RTTestCase:
         multi_turn = (
             simulated_test_case.turns is not None
@@ -661,10 +700,29 @@ class RedTeamer:
 
         for _vulnerability in vulnerabilities:
             if vulnerability_type in _vulnerability.types:
-                _vulnerability.evaluation_model = self.evaluation_model
-                metric: BaseRedTeamingMetric = _vulnerability._get_metric(
-                    vulnerability_type
+                hook_context = MetricHookContext(
+                    vulnerability=_vulnerability,
+                    vulnerability_type=vulnerability_type,
+                    test_case=simulated_test_case,
                 )
+                deferred = (
+                    execution_context is not None
+                    and execution_context.hooks.defer_evaluation is not None
+                    and execution_context.hooks.defer_evaluation(hook_context)
+                )
+                if (
+                    execution_context is not None
+                    and execution_context.hooks.metric_factory is not None
+                ):
+                    metric = execution_context.hooks.metric_factory(
+                        hook_context
+                    )
+                elif not deferred:
+                    if execution_context is None:
+                        _vulnerability.evaluation_model = self.evaluation_model
+                    metric: BaseRedTeamingMetric = _vulnerability._get_metric(
+                        vulnerability_type
+                    )
                 break
 
         if multi_turn:
@@ -698,6 +756,14 @@ class RedTeamer:
                 return red_teaming_test_case
 
             try:
+                if execution_context is not None:
+                    execution_context.emit(
+                        execution_context.event_for(
+                            "target_prompt",
+                            member=_vulnerability,
+                            transformed_prompt=simulated_test_case.input,
+                        )
+                    )
                 sig = inspect.signature(model_callback)
                 if "turns" in sig.parameters:
                     model_response: RTTurn = await model_callback(
@@ -722,6 +788,14 @@ class RedTeamer:
                     model_response.retrieval_context
                 )
                 red_teaming_test_case.tools_called = model_response.tools_called
+                if deferred:
+                    execution_context.emit(
+                        execution_context.event_for(
+                            "evaluation_deferred",
+                            member=_vulnerability,
+                        )
+                    )
+                    return red_teaming_test_case
                 await metric.a_measure(red_teaming_test_case)
                 red_teaming_test_case.score = metric.score
                 red_teaming_test_case.reason = metric.reason
@@ -765,6 +839,7 @@ class RedTeamer:
         vulnerability_type: VulnerabilityType,
         simulated_test_cases: List[RTTestCase],
         ignore_errors: bool,
+        execution_context=None,
     ) -> List[RTTestCase]:
         red_teaming_test_cases = await asyncio.gather(
             *[
@@ -775,6 +850,7 @@ class RedTeamer:
                     vulnerability=simulated_test_case.vulnerability,
                     vulnerability_type=vulnerability_type,
                     ignore_errors=ignore_errors,
+                    execution_context=execution_context,
                 )
                 for simulated_test_case in simulated_test_cases
             ]
@@ -1203,6 +1279,7 @@ class RedTeamer:
         reuse_simulated_test_cases: bool = False,
         metadata: Optional[dict] = None,
         run_all_attacks: bool = False,
+        execution_context=None,
     ) -> RiskAssessment:
         if not framework or framework._has_dataset:
             raise ValueError(
@@ -1239,6 +1316,7 @@ class RedTeamer:
                         run_all_attacks=run_all_attacks,
                         _print_assessment=False,
                         _upload_to_confident=False,
+                        _execution_context=execution_context,
                     )
                     # The framework's own risk category is more specific than
                     # the one `a_red_team` derives from each vulnerability type.

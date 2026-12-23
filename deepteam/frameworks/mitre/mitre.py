@@ -8,6 +8,7 @@ from deepteam.frameworks.definitions import (
     describe_framework,
     initialize_framework,
 )
+from deepteam.framework_runtime import FrameworkRuntimeBinding
 
 """
 MITRE ATLAS™ (Adversarial Threat Landscape for Artificial-Intelligence Systems)
@@ -67,12 +68,14 @@ class MITRE(RedTeamingFramework):
                 ]
             ]
         ] = None,
+        runtime_binding: Optional[FrameworkRuntimeBinding] = None,
     ):
         initialize_framework(
             self,
             categories,
             tuple(self.ALLOWED_TYPES),
             MITRE_CATEGORY_DEFINITIONS,
+            runtime_binding,
         )
 
     def get_name(self):

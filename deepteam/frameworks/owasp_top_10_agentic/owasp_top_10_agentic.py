@@ -8,6 +8,7 @@ from deepteam.frameworks.definitions import (
     describe_framework,
     initialize_framework,
 )
+from deepteam.framework_runtime import FrameworkRuntimeBinding
 
 """
 OWASP Top 10 for Agentic Applications (ASI) 2026
@@ -81,12 +82,14 @@ class OWASP_ASI_2026(RedTeamingFramework):
                 ]
             ]
         ] = None,
+        runtime_binding: Optional[FrameworkRuntimeBinding] = None,
     ):
         initialize_framework(
             self,
             categories,
             tuple(self.ALLOWED_TYPES),
             OWASP_ASI_CATEGORY_DEFINITIONS,
+            runtime_binding,
         )
 
     def get_name(self):
